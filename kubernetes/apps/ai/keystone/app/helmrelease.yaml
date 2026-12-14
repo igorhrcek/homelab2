@@ -75,6 +75,11 @@ spec:
               # The default whisper-base is too small for anything but clear
               # English. whisper-small is the largest model Keystone runs itself.
               KEYSTONE_STT_MODEL: whisper-small
+              # The default int8 encoder cannot be compiled for the GPU and
+              # falls back to CPU. OpenVINO runs fp32 at half precision on the
+              # GPU anyway, and the decoder, which stays on CPU, is faster in
+              # fp32 than in fp16.
+              KEYSTONE_STT_QUANTIZATION: fp32
               KEYSTONE_ENHANCE_ENABLED: "true"
               KEYSTONE_AIPORT_ENABLED: "true"
             probes:
