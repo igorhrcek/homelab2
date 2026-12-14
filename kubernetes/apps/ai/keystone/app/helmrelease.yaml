@@ -54,6 +54,9 @@ spec:
               KEYSTONE_FACES_ENABLED: "true"
               KEYSTONE_LPR_ENABLED: "true"
               KEYSTONE_STT_ENABLED: "true"
+              # The default whisper-base is too small for anything but clear
+              # English. whisper-small is the largest model Keystone runs itself.
+              KEYSTONE_STT_MODEL: whisper-small
               KEYSTONE_ENHANCE_ENABLED: "true"
               KEYSTONE_AIPORT_ENABLED: "true"
             probes:
