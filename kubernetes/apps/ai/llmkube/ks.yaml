@@ -13,7 +13,7 @@ spec:
   dependsOn:
     # The chart's webhook serving certificate is a cert-manager Certificate.
     - name: cert-manager
-      namespace: flux-system
+      namespace: cert-manager
   path: ./kubernetes/apps/ai/llmkube/app
   prune: true
   sourceRef:
@@ -41,7 +41,7 @@ spec:
     - name: llmkube
       namespace: flux-system
     - name: intel-device-plugin-gpu
-      namespace: flux-system
+      namespace: kube-system
   path: ./kubernetes/apps/ai/llmkube/models
   prune: true
   sourceRef:
