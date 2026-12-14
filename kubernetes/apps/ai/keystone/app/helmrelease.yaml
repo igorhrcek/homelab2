@@ -54,12 +54,9 @@ spec:
               KEYSTONE_FACES_ENABLED: "true"
               KEYSTONE_LPR_ENABLED: "true"
               KEYSTONE_STT_ENABLED: "true"
-              # Keystone's built-in Whisper models stop at "small", which is not
-              # enough for Serbian. Transcription goes to Speaches instead, and
-              # the model ID has to match the one preloaded there.
-              KEYSTONE_STT_BACKEND: openai
-              KEYSTONE_STT_BASE_URL: http://speaches.ai.svc.cluster.local:8000/v1
-              KEYSTONE_STT_MODEL: deepdml/faster-whisper-large-v3-turbo-ct2
+              # The default whisper-base is too small for anything but clear
+              # English. whisper-small is the largest model Keystone runs itself.
+              KEYSTONE_STT_MODEL: whisper-small
               KEYSTONE_ENHANCE_ENABLED: "true"
               KEYSTONE_AIPORT_ENABLED: "true"
             probes:
