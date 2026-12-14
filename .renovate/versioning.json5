@@ -30,6 +30,16 @@
         "ghcr.io/ggml-org/llama.cpp"
       ],
       versioning: "regex:^(?<compatibility>server-intel)-b(?<major>\\d+)$",
+    },
+    {
+      description: "Speaches CPU tags, with or without a release candidate (0.9.0-rc.3-cpu)",
+      matchDatasources: [
+        "docker"
+      ],
+      matchPackageNames: [
+        "ghcr.io/speaches-ai/speaches"
+      ],
+      versioning: "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-(?<prerelease>rc\\.\\d+))?-(?<compatibility>cpu)$",
     }
   ],
 }

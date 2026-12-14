@@ -1,0 +1,127 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: &app speaches
+  namespace: ai
+spec:
+  interval: 5m
+  # The first start pulls the image and downloads the model before the pod
+  # turns Ready, which does not fit in Helm's default five minutes.
+  timeout: 15m
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+    namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3
+  values:
+    defaultPodOptions:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      # Transcription is CPU-bound. Prefer a node that is not already running
+      # Keystone's detectors or the caption model.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: keystone
+            - weight: 50
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: keystone-vision
+
+    controllers:
+      speaches:
+        strategy: Recreate
+        replicas: 1
+
+        containers:
+          app:
+            image:
+              repository: ghcr.io/speaches-ai/speaches
+              # A release candidate on purpose: 0.8.x has no PRELOAD_MODELS,
+              # so the model would have to be installed by hand through the API.
+              tag: 0.9.0-rc.3-cpu
+            env:
+              TZ: Europe/Belgrade
+              # Whisper large-v3-turbo in faster-whisper format. Keystone has to
+              # send this exact ID as its stt.model.
+              PRELOAD_MODELS: '["deepdml/faster-whisper-large-v3-turbo-ct2"]'
+              # Keep the model in memory. The default unloads it after five idle
+              # minutes, and the next clip then waits for a reload.
+              STT_MODEL_TTL: "-1"
+              WHISPER__INFERENCE_DEVICE: cpu
+              WHISPER__COMPUTE_TYPE: int8
+              WHISPER__CPU_THREADS: "8"
+              ENABLE_UI: "false"
+              LOG_LEVEL: info
+            probes:
+              liveness: &probe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /health
+                    port: &port 8000
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+              readiness: *probe
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /health
+                    port: *port
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  # The server only starts listening after the model download.
+                  failureThreshold: 90
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 500m
+                memory: 2Gi
+              limits:
+                memory: 5Gi
+
+    service:
+      app:
+        controller: speaches
+        ports:
+          http:
+            port: *port
+
+    persistence:
+      # Hugging Face cache, so the model is downloaded once.
+      models:
+        enabled: true
+        type: persistentVolumeClaim
+        accessMode: ReadWriteOnce
+        size: 5Gi
+        storageClass: ceph-block
+        globalMounts:
+          - path: /home/ubuntu/.cache/huggingface/hub

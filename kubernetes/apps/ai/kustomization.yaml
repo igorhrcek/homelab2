@@ -6,4 +6,5 @@ resources:
   - ./ha-mcp/ks.yaml
   - ./keystone/ks.yaml
   - ./llmkube/ks.yaml
+  - ./speaches/ks.yaml
   - ./unifi-mcp/ks.yaml

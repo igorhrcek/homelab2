@@ -10,6 +10,9 @@ spec:
   commonMetadata:
     labels:
       app.kubernetes.io/name: *app
+  dependsOn:
+    - name: speaches
+      namespace: flux-system
   path: ./kubernetes/apps/ai/keystone/app
   prune: true
   sourceRef:
