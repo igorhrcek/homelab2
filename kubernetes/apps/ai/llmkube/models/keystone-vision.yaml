@@ -47,6 +47,13 @@ spec:
   # Qwen3.5 is a thinking model. Reasoning tokens would eat Keystone's
   # 220-token caption budget and most of its time limit on an iGPU.
   reasoningBudget: 0
+  # llama.cpp keeps the state of every earlier prompt in RAM, up to 8 GiB by
+  # default, in case a similar prompt comes back. Each caption is a different
+  # set of images, so nothing is ever reused and the cache only grows until
+  # the container is OOM-killed.
+  extraArgs:
+    - --cache-ram
+    - "0"
   resources:
     # One of the three shared gpu.intel.com/i915 slots the device plugin
     # advertises per node (sharedDevNum: 3).
