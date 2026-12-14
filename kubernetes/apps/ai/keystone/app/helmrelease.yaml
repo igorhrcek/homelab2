@@ -20,6 +20,19 @@ spec:
       strategy: rollback
       retries: 3
   values:
+    defaultPodOptions:
+      # Keep off the node whose iGPU already runs the caption model, so the
+      # two do not compete for it.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: keystone-vision
+
     controllers:
       keystone:
         strategy: Recreate
@@ -35,7 +48,12 @@ spec:
           app:
             image:
               repository: ghcr.io/seearms/keystone-aio
-              tag: 0.1.14
+              # The -intel build adds OpenVINO and the VA-API drivers. With a
+              # render node present, Keystone moves its ONNX models and AI Port
+              # video decoding to the iGPU on its own and falls back to the CPU
+              # if that fails. The entrypoint adds the render node's group to
+              # the keystone user, so no supplementalGroups are needed.
+              tag: 0.1.14-intel
             env:
               TZ: "Europe/Belgrade"
               KEYSTONE_CONTROLLER_HOST: "10.10.0.1"
@@ -85,6 +103,7 @@ spec:
                 cpu: 500m
                 memory: 4Gi
               limits:
+                gpu.intel.com/i915: 1
                 memory: 12Gi
 
     service:
