@@ -1,0 +1,62 @@
+---
+# Vision model that writes Keystone's event descriptions. Named for its job, not
+# the weights, so swapping the model leaves Keystone's config untouched.
+apiVersion: inference.llmkube.dev/v1alpha1
+kind: Model
+metadata:
+  name: keystone-vision
+  namespace: ai
+spec:
+  source: hf://ggml-org/Qwen3.5-4B-GGUF
+  # The first entry is the primary weights file (3.0 GB). The projector (0.4 GB)
+  # is what lets llama.cpp accept images; without it the model is text-only.
+  files:
+    - Qwen3.5-4B-Q4_K_M.gguf
+    - mmproj-Qwen3.5-4B-Q8_0.gguf
+  mmproj: mmproj-Qwen3.5-4B-Q8_0.gguf
+  format: gguf
+  quantization: Q4_K_M
+  hardware:
+    accelerator: intel
+    gpu:
+      enabled: true
+      count: 1
+      vendor: intel
+      layers: -1
+  resources:
+    cpu: "2"
+    memory: 8Gi
+---
+apiVersion: inference.llmkube.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: keystone-vision
+  namespace: ai
+spec:
+  modelRef: keystone-vision
+  runtime: llamacpp
+  replicas: 1
+  # LLMKube has no built-in Intel image; without this it falls back to the CPU
+  # build and silently ignores the iGPU. This is llama.cpp's SYCL build.
+  image: ghcr.io/ggml-org/llama.cpp:server-intel-b13258
+  # Three camera frames plus the prompt and reply need more than the llama.cpp
+  # default. One slot, because llama.cpp divides the context between slots and
+  # Keystone sends one request at a time (vision.max_concurrency: 1).
+  contextSize: 8192
+  parallelSlots: 1
+  # Qwen3.5 is a thinking model. Reasoning tokens would eat Keystone's
+  # 220-token caption budget and most of its time limit on an iGPU.
+  reasoningBudget: 0
+  resources:
+    # One of the three shared gpu.intel.com/i915 slots the device plugin
+    # advertises per node (sharedDevNum: 3).
+    gpu: 1
+    cpu: "4"
+    # The iGPU has no memory of its own: offloaded layers live in system RAM.
+    memory: 10Gi
+  # From LLMKube's Intel quickstart: root so the downloader can write /models
+  # and llama.cpp can open the /dev/dri render node the device plugin injects.
+  podSecurityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    fsGroup: 0

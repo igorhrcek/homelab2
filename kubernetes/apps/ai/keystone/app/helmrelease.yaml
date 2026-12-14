@@ -1,0 +1,142 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: &app keystone
+  namespace: ai
+spec:
+  interval: 5m
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+    namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3
+  values:
+    controllers:
+      keystone:
+        strategy: Recreate
+        annotations:
+          reloader.stakater.com/auto: "true"
+        replicas: 1
+
+        containers:
+          # No securityContext on purpose. The entrypoint starts as root to
+          # prepare /data, then drops to the keystone (10001) and postgres users
+          # itself, and python3 binds 443 through a file capability, which
+          # allowPrivilegeEscalation: false would stop from applying.
+          app:
+            image:
+              repository: ghcr.io/seearms/keystone-aio
+              tag: 0.1.14
+            env:
+              TZ: "Europe/Belgrade"
+              KEYSTONE_CONTROLLER_HOST: "10.10.0.1"
+              KEYSTONE_CONTROLLER_TRUSTED_PEERS: "10.40.0.1"
+              KEYSTONE_DEVICE_ADVERTISE_IP: &ip "10.40.0.20"
+              KEYSTONE_WEB_BIND_HOST: "0.0.0.0"
+              # Event descriptions, from the LLMKube InferenceService.
+              KEYSTONE_VISION_PROVIDER: openai-compatible
+              KEYSTONE_VISION_BASE_URL: http://keystone-vision.ai.svc.cluster.local:8080/v1
+              KEYSTONE_VISION_MODEL: keystone-vision
+              # Default is 75 s. Protect allows automatic captions 120 s, and
+              # an iGPU needs the headroom.
+              KEYSTONE_VISION_TIMEOUT: "110"
+              # Optional features, all off by default upstream. Search
+              # (embeddings) is on by default.
+              KEYSTONE_FACES_ENABLED: "true"
+              KEYSTONE_LPR_ENABLED: "true"
+              KEYSTONE_STT_ENABLED: "true"
+              KEYSTONE_ENHANCE_ENABLED: "true"
+              KEYSTONE_AIPORT_ENABLED: "true"
+            probes:
+              liveness: &probe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: &webPort 8088
+                  periodSeconds: 30
+                  failureThreshold: 3
+              readiness: *probe
+              # First start initialises the database and downloads the models.
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: *webPort
+                  periodSeconds: 10
+                  failureThreshold: 180
+            resources:
+              requests:
+                cpu: 500m
+                memory: 4Gi
+              limits:
+                memory: 12Gi
+
+    service:
+      app:
+        controller: *app
+        ports:
+          http:
+            port: *webPort
+      protect:
+        controller: *app
+        type: LoadBalancer
+        externalTrafficPolicy: Local
+        annotations:
+          lbipam.cilium.io/ips: *ip
+        ports:
+          aikey:
+            port: 8080
+            protocol: TCP
+          aiport:
+            port: 443
+            protocol: TCP
+          postgres:
+            port: 5432
+            protocol: TCP
+          discovery:
+            port: 10001
+            protocol: UDP
+
+    route:
+      app:
+        hostnames: ["keystone.${SECRET_DOMAIN}"]
+        parentRefs:
+          - name: envoy-internal
+            namespace: network
+            sectionName: https
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: *webPort
+
+    persistence:
+      # Config, adoption identity and TLS pins, downloaded models and the
+      # database. Losing it means adopting Keystone in Protect again.
+      data:
+        enabled: true
+        type: persistentVolumeClaim
+        accessMode: ReadWriteOnce
+        size: 20Gi
+        storageClass: ceph-block
+        globalMounts:
+          - path: /data
+      # PostgreSQL's parallel workers use /dev/shm, which defaults to 64Mi.
+      shm:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 1Gi
+        globalMounts:
+          - path: /dev/shm

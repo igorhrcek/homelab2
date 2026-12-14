@@ -4,4 +4,6 @@ kind: Kustomization
 resources:
   - ./namespace.yaml
   - ./ha-mcp/ks.yaml
+  - ./keystone/ks.yaml
+  - ./llmkube/ks.yaml
   - ./unifi-mcp/ks.yaml

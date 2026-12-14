@@ -20,6 +20,16 @@
         "ghcr.io/mendhak/http-https-echo"
       ],
       versioning: "regex:^(?<major>\\d+)$",
+    },
+    {
+      description: "llama.cpp build-numbered tags (server-intel-b13258)",
+      matchDatasources: [
+        "docker"
+      ],
+      matchPackageNames: [
+        "ghcr.io/ggml-org/llama.cpp"
+      ],
+      versioning: "regex:^(?<compatibility>server-intel)-b(?<major>\\d+)$",
     }
   ],
 }

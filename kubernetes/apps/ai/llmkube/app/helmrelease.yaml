@@ -1,0 +1,39 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/helm.toolkit.fluxcd.io/helmrelease_v2.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: llmkube
+  namespace: ai
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: llmkube
+      version: 0.11.2
+      sourceRef:
+        kind: HelmRepository
+        name: llmkube
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3
+  values:
+    # Pre-1.0 operator: every CRD is inference.llmkube.dev/v1alpha1 and fields
+    # can change between minor releases. Read the release notes before bumping.
+    webhook:
+      certManager:
+        enabled: true
+
+    modelCache:
+      # ceph-block is RWO, so the chart's default shared cache would pin every
+      # model (and the operator pod, which mounts it) to one node. perService
+      # gives each InferenceService its own "<name>-model-cache" PVC instead.
+      mode: perService
+      size: 20Gi
+      storageClass: ceph-block

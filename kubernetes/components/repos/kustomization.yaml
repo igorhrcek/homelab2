@@ -13,4 +13,5 @@ resources:
   - ./redis-operator.yaml
   - ./redis-standalone.yaml
   - ./meilisearch.yaml
+  - ./llmkube.yaml
   - ./app-template.yaml
