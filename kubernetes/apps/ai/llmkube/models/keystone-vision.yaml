@@ -38,7 +38,7 @@ spec:
   replicas: 1
   # LLMKube has no built-in Intel image; without this it falls back to the CPU
   # build and silently ignores the iGPU. This is llama.cpp's SYCL build.
-  image: ghcr.io/ggml-org/llama.cpp:server-intel-b13258
+  image: ghcr.io/ggml-org/llama.cpp:server-intel-b13326
   # Three camera frames plus the prompt and reply need more than the llama.cpp
   # default. One slot, because llama.cpp divides the context between slots and
   # Keystone sends one request at a time (vision.max_concurrency: 1).
