@@ -67,6 +67,10 @@ spec:
               # Default is 75 s. Protect allows automatic captions 120 s, and
               # an iGPU needs the headroom.
               KEYSTONE_VISION_TIMEOUT: "110"
+              # One frame per event instead of three. The caption model is the
+              # largest power draw while it runs, and a single frame takes
+              # about a quarter of the GPU time.
+              KEYSTONE_VISION_MAX_FRAMES: "1"
               # Optional features, all off by default upstream. Search
               # (embeddings) is on by default.
               KEYSTONE_FACES_ENABLED: "true"
