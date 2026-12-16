@@ -53,7 +53,7 @@ spec:
               # video decoding to the iGPU on its own and falls back to the CPU
               # if that fails. The entrypoint adds the render node's group to
               # the keystone user, so no supplementalGroups are needed.
-              tag: 0.1.14-intel
+              tag: 0.1.15-intel
             env:
               TZ: "Europe/Belgrade"
               KEYSTONE_CONTROLLER_HOST: "10.10.0.1"
