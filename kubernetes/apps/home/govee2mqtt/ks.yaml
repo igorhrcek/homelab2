@@ -27,6 +27,8 @@ spec:
       namespace: flux-system
     - name: mosquitto
       namespace: flux-system
+    - name: multus-networks
+      namespace: network
   postBuild:
     substitute:
       APP: *app

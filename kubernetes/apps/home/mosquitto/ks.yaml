@@ -10,6 +10,9 @@ spec:
   commonMetadata:
     labels:
       app.kubernetes.io/name: *app
+  dependsOn:
+    - name: multus-networks
+      namespace: network
   path: ./kubernetes/apps/home/mosquitto/app
   prune: true
   sourceRef:

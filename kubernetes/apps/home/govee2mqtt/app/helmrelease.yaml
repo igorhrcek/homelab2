@@ -23,11 +23,21 @@ spec:
       govee2mqtt:
         replicas: 1
 
+        pod:
+          annotations:
+            k8s.v1.cni.cncf.io/networks: |
+              [{
+                "name": "multus-iot",
+                "namespace": "network",
+                "ips": ["10.20.0.5/24"],
+                "mac": "02:3d:78:94:b8:85"
+              }]
+
         containers:
           app:
             image:
-              repository: ghcr.io/wez/govee2mqtt
-              tag: 2026.03.25-ab9deb66
+              repository: ghcr.io/fleshinachair/govee2mqtt-revived
+              tag: standalone-2026.12.20.1321@sha256:aa380d9d2616ef919d0f26215e1a55eccb98fccaf2190a92f3e98b8ce8881ae6
               pullPolicy: IfNotPresent
             env:
               GOVEE_MQTT_HOST: "mosquitto.home.svc"

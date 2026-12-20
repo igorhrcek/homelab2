@@ -30,6 +30,15 @@ spec:
       mosquitto:
         annotations:
           configmap.reloader.stakater.com/reload: "mosquitto-config"
+        pod:
+          annotations:
+            k8s.v1.cni.cncf.io/networks: |
+              [{
+                "name": "multus-iot",
+                "namespace": "network",
+                "ips": ["10.20.0.3/24"],
+                "mac": "02:66:83:f7:41:0c"
+              }]
         containers:
           app:
             image:
