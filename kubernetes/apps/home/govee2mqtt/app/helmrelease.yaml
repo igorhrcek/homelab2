@@ -47,6 +47,11 @@ spec:
                   name: govee2mqtt-secret
             securityContext:
               privileged: true
+            resources:
+              requests:
+                cpu: 10m
+              limits:
+                cpu: 200m
 
     persistence:
       data:
