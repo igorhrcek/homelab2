@@ -26,8 +26,8 @@ spec:
         containers:
           app:
             image:
-              repository: ghcr.io/wez/govee2mqtt
-              tag: 2026.03.25-ab9deb66
+              repository: ghcr.io/fleshinachair/govee2mqtt-revived
+              tag: 2026.12.20.1321@sha256:7ace536ec34a5dfa8e9acd5350f5ef677147b37bac13e9df498224f2ce7e3901
               pullPolicy: IfNotPresent
             env:
               GOVEE_MQTT_HOST: "mosquitto.home.svc"
