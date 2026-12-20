@@ -27,7 +27,7 @@ spec:
           app:
             image:
               repository: ghcr.io/fleshinachair/govee2mqtt-revived
-              tag: 2026.12.20.1321@sha256:7ace536ec34a5dfa8e9acd5350f5ef677147b37bac13e9df498224f2ce7e3901
+              tag: standalone-2026.12.20.1321@sha256:aa380d9d2616ef919d0f26215e1a55eccb98fccaf2190a92f3e98b8ce8881ae6
               pullPolicy: IfNotPresent
             env:
               GOVEE_MQTT_HOST: "mosquitto.home.svc"
