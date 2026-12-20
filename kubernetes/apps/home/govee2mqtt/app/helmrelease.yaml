@@ -23,6 +23,16 @@ spec:
       govee2mqtt:
         replicas: 1
 
+        pod:
+          annotations:
+            k8s.v1.cni.cncf.io/networks: |
+              [{
+                "name": "multus-iot",
+                "namespace": "network",
+                "ips": ["10.20.0.5/24"],
+                "mac": "02:3d:78:94:b8:85"
+              }]
+
         containers:
           app:
             image:

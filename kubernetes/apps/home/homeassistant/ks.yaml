@@ -33,6 +33,8 @@ spec:
       namespace: network
     - name: unifi-dns
       namespace: network
+    - name: multus-networks
+      namespace: network
   postBuild:
     substitute:
       APP: *app

@@ -15,3 +15,4 @@ resources:
   - ./external-dns/ks.yaml
   - ./unifi-dns/ks.yaml
   - ./tailscale/ks.yaml
+  - ./multus/ks.yaml
