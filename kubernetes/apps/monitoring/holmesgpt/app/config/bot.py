@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import logging
 import os
 import re
@@ -18,6 +19,7 @@ import sys
 import threading
 import time
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from slack_bolt import App
@@ -32,6 +34,7 @@ log = logging.getLogger("holmesgpt-slack")
 HOLMES_URL = os.environ.get(
     "HOLMES_URL", "http://holmesgpt-holmes.monitoring.svc.cluster.local"
 ).rstrip("/")
+VMUI_URL = os.environ.get("VMUI_URL", "").strip()
 HOLMES_API_KEY = os.environ.get("HOLMES_API_KEY", "").strip()
 HOLMES_TIMEOUT = float(os.environ.get("HOLMES_TIMEOUT", "300"))
 HEALTH_PORT = int(os.environ.get("HEALTH_PORT", "8080"))
@@ -358,6 +361,55 @@ def convert_markdown_tables(text: str) -> str:
     return "\n".join(out)
 
 
+_EMBED_RE = re.compile(r"<<\s*(\{.*?\})\s*>>", re.DOTALL)
+
+
+def resolve_holmes_embeds(text: str, tool_calls: list[dict[str, Any]] | None) -> str:
+    """Convert Holmes/Robusta UI << {...} >> embed markers into Slack links or strip them."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for tc in tool_calls or []:
+        cid = tc.get("tool_call_id")
+        if cid:
+            by_id[cid] = tc
+
+    def _replace(match: re.Match[str]) -> str:
+        raw_json = match.group(1)
+        try:
+            embed = json.loads(raw_json)
+        except Exception:
+            return ""
+
+        tc = by_id.get(embed.get("tool_call_id", ""))
+        if not tc:
+            return ""
+
+        res = tc.get("result") or {}
+        params = res.get("params") or {}
+        label = (
+            params.get("description")
+            or tc.get("description")
+            or embed.get("tool_name")
+            or "View graph"
+        )
+        label = re.sub(r"^Prometheus:\s*Query\s*\((.+)\)$", r"\1", str(label)).strip()
+
+        if embed.get("type") == "promql" and VMUI_URL and params.get("query"):
+            base = VMUI_URL.rstrip("/")
+            qs = urlencode({"g0.expr": params["query"]})
+            return f"- [{label}]({base}/#/?{qs})"
+
+        if res.get("url"):
+            return f"- [{label}]({res['url']})"
+
+        return ""
+
+    cleaned = _EMBED_RE.sub(_replace, text)
+    # Remove any empty Graphs heading left behind if all embeds were stripped.
+    cleaned = re.sub(r"(?m)^(?:#{1,6}\s+|\*+)Graphs\*?\s*\n+(?=\s*(?:#{1,6}\s|\*|$))", "", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
 def markdown_to_slack_mrkdwn(text: str) -> str:
     """Convert common GitHub Markdown constructs to Slack mrkdwn outside code fences."""
     segments = re.split(r"(```[\s\S]*?```)", text)
@@ -567,6 +619,7 @@ def handle_query(event: dict[str, Any], client: Any) -> None:
                 history_store.set(thread_key, new_history)
 
             analysis = (result.get("analysis") or "").strip() or "_HolmesGPT returned an empty response._"
+            analysis = resolve_holmes_embeds(analysis, result.get("tool_calls"))
             formatted = markdown_to_slack_mrkdwn(analysis)
             footer = format_tool_footer(result.get("tool_calls"), elapsed)
             full_reply = f"{formatted}\n\n{footer}"

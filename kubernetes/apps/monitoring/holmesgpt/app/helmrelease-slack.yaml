@@ -79,6 +79,7 @@ spec:
               PYTHONPATH: /deps
               PYTHONUNBUFFERED: "1"
               HOLMES_URL: http://holmesgpt-holmes.monitoring.svc.cluster.local
+              VMUI_URL: https://vmui.${SECRET_DOMAIN}/select/0/vmui/
               HOLMES_API_KEY:
                 valueFrom:
                   secretKeyRef:
