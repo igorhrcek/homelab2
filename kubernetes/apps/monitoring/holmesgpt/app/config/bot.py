@@ -114,8 +114,58 @@ history_store = ThreadHistoryStore(MAX_HISTORY_THREADS, HISTORY_TTL_SECONDS)
 thread_locks = ThreadLockPool()
 http_client = httpx.Client(timeout=HOLMES_TIMEOUT)
 
+_state_lock = threading.Lock()
+_seen_events: OrderedDict[tuple[str, str], None] = OrderedDict()
+_bot_threads: OrderedDict[tuple[str, str], bool] = OrderedDict()
+
 _socket_handler: SocketModeHandler | None = None
 _bot_user_id: str = ""
+
+
+def claim_event(channel: str, ts: str) -> bool:
+    """Return True once per (channel, ts) so app_mention + message never double-fire."""
+    key = (channel, ts)
+    with _state_lock:
+        if key in _seen_events:
+            return False
+        _seen_events[key] = None
+        while len(_seen_events) > 1000:
+            _seen_events.popitem(last=False)
+        return True
+
+
+def mark_bot_thread(thread_key: tuple[str, str], active: bool = True) -> None:
+    with _state_lock:
+        _bot_threads[thread_key] = active
+        _bot_threads.move_to_end(thread_key)
+        while len(_bot_threads) > MAX_HISTORY_THREADS * 3:
+            _bot_threads.popitem(last=False)
+
+
+def is_bot_thread(client: Any, channel: str, thread_ts: str) -> bool:
+    """Return True if HolmesGPT has already participated in this Slack thread."""
+    key = (channel, thread_ts)
+    if history_store.get(key) is not None:
+        return True
+    with _state_lock:
+        cached = _bot_threads.get(key)
+        if cached is not None:
+            _bot_threads.move_to_end(key)
+            return cached
+
+    # Cold cache (e.g. after pod restart): check thread replies once.
+    try:
+        resp = client.conversations_replies(channel=channel, ts=thread_ts, limit=30)
+        messages = resp.get("messages") or []
+        participated = any(
+            _bot_user_id and m.get("user") == _bot_user_id for m in messages
+        )
+    except Exception as exc:
+        log.warning("Could not check thread participation for %s/%s: %s", channel, thread_ts, exc)
+        return False
+
+    mark_bot_thread(key, participated)
+    return participated
 
 
 def _extract_block_text(blocks: list[dict[str, Any]]) -> list[str]:
@@ -191,14 +241,22 @@ def strip_bot_mention(text: str) -> str:
     return text.strip()
 
 
-def parse_model_override(text: str) -> tuple[str | None, str]:
-    """Support optional '--model <name>' prefix/flag in a Slack message."""
+def parse_flags(text: str) -> tuple[str | None, bool, str]:
+    """Support optional '--model <name>' and '--fresh' flags in a Slack message."""
+    model: str | None = None
+    fresh = False
+
     match = re.search(r"(?:^|\s)--model\s+([A-Za-z0-9._:/-]+)", text)
-    if not match:
-        return None, text
-    model = match.group(1)
-    cleaned = (text[: match.start()] + " " + text[match.end() :]).strip()
-    return model, cleaned
+    if match:
+        model = match.group(1)
+        text = (text[: match.start()] + " " + text[match.end() :]).strip()
+
+    fresh_match = re.search(r"(?:^|\s)--fresh(?=\s|$)", text)
+    if fresh_match:
+        fresh = True
+        text = (text[: fresh_match.start()] + " " + text[fresh_match.end() :]).strip()
+
+    return model, fresh, text
 
 
 def markdown_to_slack_mrkdwn(text: str) -> str:
@@ -339,11 +397,15 @@ def safe_react(client: Any, channel: str, ts: str, name: str, add: bool = True) 
 def handle_query(event: dict[str, Any], client: Any) -> None:
     channel = event["channel"]
     message_ts = event["ts"]
+    if not claim_event(channel, message_ts):
+        return
+
     thread_ts = event.get("thread_ts") or message_ts
     thread_key = (channel, thread_ts)
+    mark_bot_thread(thread_key, True)
 
     raw_text = strip_bot_mention(event.get("text") or "")
-    model_override, user_question = parse_model_override(raw_text)
+    model_override, fresh, user_question = parse_flags(raw_text)
     if not user_question:
         user_question = DEFAULT_PROMPT
 
@@ -363,8 +425,10 @@ def handle_query(event: dict[str, Any], client: Any) -> None:
 
         started = time.monotonic()
         try:
-            saved_history = history_store.get(thread_key)
+            saved_history = None if fresh else history_store.get(thread_key)
             if saved_history:
+                ask = user_question
+            elif fresh:
                 ask = user_question
             else:
                 context = fetch_thread_context(
@@ -480,15 +544,38 @@ def main() -> None:
     def on_app_mention(event: dict[str, Any], client: Any) -> None:
         if event.get("bot_id") or event.get("subtype"):
             return
+        if _bot_user_id and event.get("user") == _bot_user_id:
+            return
         handle_query(event, client)
 
     @app.event("message")
-    def on_direct_message(event: dict[str, Any], client: Any) -> None:
-        if event.get("channel_type") != "im":
-            return
+    def on_message(event: dict[str, Any], client: Any) -> None:
         if event.get("bot_id") or event.get("subtype"):
             return
-        handle_query(event, client)
+        if _bot_user_id and event.get("user") == _bot_user_id:
+            return
+
+        channel_type = event.get("channel_type")
+        if channel_type == "im":
+            handle_query(event, client)
+            return
+
+        # In channels/groups, automatically continue threads where HolmesGPT
+        # has already replied (requires message.channels / message.groups events).
+        thread_ts = event.get("thread_ts")
+        if not thread_ts or thread_ts == event.get("ts"):
+            return
+
+        text = (event.get("text") or "").strip()
+        # Escape hatch: prefix a note with // to skip Holmes in an active thread.
+        if text.startswith("//"):
+            return
+        # If explicitly @mentioning the bot, let on_app_mention handle it.
+        if _bot_user_id and f"<@{_bot_user_id}>" in text:
+            return
+
+        if is_bot_thread(client, event["channel"], thread_ts):
+            handle_query(event, client)
 
     health_server = start_health_server()
     _socket_handler = SocketModeHandler(app, app_token)
