@@ -14,4 +14,5 @@ resources:
   - ./redis-standalone.yaml
   - ./meilisearch.yaml
   - ./llmkube.yaml
+  - ./robusta.yaml
   - ./app-template.yaml

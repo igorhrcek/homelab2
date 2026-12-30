@@ -13,3 +13,4 @@ resources:
   - ./unpoller/ks.yaml
   - ./victorialogs/ks.yaml
   - ./vector/ks.yaml
+  - ./holmesgpt/ks.yaml

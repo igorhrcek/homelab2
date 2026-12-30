@@ -1,0 +1,126 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/helm.toolkit.fluxcd.io/helmrelease_v2.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: holmesgpt
+  namespace: monitoring
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: holmes
+      version: 0.50.0
+      sourceRef:
+        kind: HelmRepository
+        name: robusta
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3
+  values:
+    logLevel: INFO
+    enableJsonLogsFormat: true
+    enableTelemetry: false
+
+    podAnnotations:
+      reloader.stakater.com/auto: "true"
+
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      runAsGroup: 10001
+      fsGroup: 10001
+      seccompProfile:
+        type: RuntimeDefault
+
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+
+    # Auto-generates holmesgpt-holmes-api-auth (key: apiKey) used by the
+    # companion Slack bridge to authenticate to /api/chat.
+    apiAuth:
+      enabled: true
+
+    # Restrict ingress to the companion Slack bridge in this namespace
+    # (in addition to the chart's built-in rules).
+    networkPolicy:
+      enabled: true
+      additionalIngressRules:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: holmesgpt-slack
+
+    extraEnvVarsSecrets:
+      - holmesgpt-secret
+
+    additionalEnvVars:
+      - name: MODEL
+        value: "gpt-4.1"
+
+    modelList:
+      gpt-4.1:
+        api_key: envRef:OPENAI_API_KEY
+        model: openai/gpt-4.1
+        temperature: 0
+      gpt-5-medium:
+        api_key: envRef:OPENAI_API_KEY
+        model: openai/gpt-5
+        temperature: 1
+        reasoning_effort: medium
+
+    # Only grant read-only CRD permissions for operators actually installed here.
+    crdPermissions:
+      argo: false
+      flux: true
+      kafka: false
+      keda: false
+      crossplane: false
+      istio: false
+      gatewayApi: true
+      velero: false
+      externalSecrets: true
+
+    toolsets:
+      kubernetes/core:
+        enabled: true
+      kubernetes/logs:
+        enabled: true
+      prometheus/metrics:
+        enabled: true
+        subtype: victoriametrics
+        config:
+          prometheus_url: http://vmselect-victoriametrics.monitoring.svc.cluster.local:8481/select/0/prometheus
+      victorialogs:
+        enabled: true
+        config:
+          api_url: http://victorialogs-victoria-logs-single-server.monitoring.svc.cluster.local:9428
+          external_url: https://vlogs.${SECRET_DOMAIN}
+      # Not using Robusta SaaS / runner.
+      robusta:
+        enabled: false
+      internet:
+        enabled: true
+      skills:
+        enabled: true
+      connectivity_check:
+        enabled: true
+      bash:
+        enabled: true
+        config:
+          builtin_allowlist: "extended"
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 2Gi
