@@ -239,16 +239,30 @@ def split_for_slack(text: str, limit: int = SLACK_CHUNK_LIMIT) -> list[str]:
     return chunks
 
 
-def fetch_thread_context(client: Any, channel: str, thread_ts: str, current_ts: str) -> str:
+def fetch_thread_context(
+    client: Any,
+    channel: str,
+    thread_ts: str,
+    current_ts: str,
+    exclude_ts: str | None = None,
+) -> str:
     """Fetch parent message (e.g. Alertmanager alert) and earlier thread replies."""
+    # Top-level messages have no prior thread history to fetch.
+    if thread_ts == current_ts:
+        return ""
+
     try:
         resp = client.conversations_replies(channel=channel, ts=thread_ts, limit=30)
     except Exception as exc:
         log.warning("Could not fetch thread history for %s/%s: %s", channel, thread_ts, exc)
         return ""
 
+    excluded = {current_ts}
+    if exclude_ts:
+        excluded.add(exclude_ts)
+
     messages = resp.get("messages") or []
-    prior: list[dict[str, Any]] = [m for m in messages if m.get("ts") != current_ts]
+    prior: list[dict[str, Any]] = [m for m in messages if m.get("ts") not in excluded]
     if not prior:
         return ""
 
@@ -353,7 +367,9 @@ def handle_query(event: dict[str, Any], client: Any) -> None:
             if saved_history:
                 ask = user_question
             else:
-                context = fetch_thread_context(client, channel, thread_ts, message_ts)
+                context = fetch_thread_context(
+                    client, channel, thread_ts, message_ts, exclude_ts=placeholder_ts
+                )
                 if context:
                     ask = f"{context}\n\nUser request: {user_question}"
                 else:

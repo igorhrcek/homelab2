@@ -65,6 +65,14 @@ spec:
     additionalEnvVars:
       - name: MODEL
         value: "gpt-4.1"
+      # Holmes wraps tool subprocesses with `ulimit -v` (default 800 MB on x86_64).
+      # On 16-core nodes, Go 1.26's kubectl reserves >800 MB of virtual address
+      # space (despite ~28 MB RSS) and crashes with "fatal error: out of memory".
+      # Physical RAM stays bounded by the container's 2Gi cgroup limit.
+      - name: TOOL_MEMORY_LIMIT_MB
+        value: "4096"
+      - name: GOMAXPROCS
+        value: "2"
 
     modelList:
       gpt-4.1:
