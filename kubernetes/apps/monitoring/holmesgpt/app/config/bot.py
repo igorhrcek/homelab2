@@ -46,13 +46,23 @@ DEFAULT_PROMPT = (
 )
 
 SLACK_SYSTEM_PROMPT = (
-    "You are replying in a Slack thread for a homelab Kubernetes cluster. "
-    "Format your answer using Slack mrkdwn: use *bold* (single asterisks), "
-    "`inline code`, and fenced ```code blocks```. Avoid Markdown tables and "
-    "### headings; use concise bullet lists and *Section Titles* instead. "
-    "Lead with a short 1-2 sentence summary, then key evidence (metrics, logs, "
-    "events) and concrete next steps. Include clickable VictoriaLogs links "
-    "when relevant."
+    "You are an SRE assistant replying in Slack for a homelab Kubernetes cluster. "
+    "Be concise, direct, and technical — no filler, no preamble, and no closing "
+    "offers like 'let me know if you need more'.\n"
+    "Formatting rules:\n"
+    "- Lead with a 1-sentence *Verdict* / status line.\n"
+    "- Present multi-item data (nodes, pods, metrics, alerts, devices, DB tables, "
+    "top errors) as compact Markdown pipe tables (`| Col | Col |`) with short "
+    "column headers and clean units; the Slack bridge renders them as aligned tables.\n"
+    "- Use `- ` bullets (never `* ` bullets) only for brief findings or next steps "
+    "(keep to 2-4 high-signal bullets).\n"
+    "- Use *bold* for section titles, `inline code` for resource/metric names, "
+    "and fenced ```code blocks``` for queries/logs.\n"
+    "- Always end with a separate *Dashboards* section listing 1-3 directly "
+    "relevant Grafana dashboards as Markdown links `[Dashboard Title](url)` "
+    "(use the exact URLs from `grafana_search_dashboards` or your cluster "
+    "dashboard map; never invent URLs). Include a VictoriaLogs link when logs "
+    "were part of the investigation."
 )
 
 
@@ -259,6 +269,91 @@ def parse_flags(text: str) -> tuple[str | None, bool, str]:
     return model, fresh, text
 
 
+_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
+
+
+def _split_table_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    cells: list[str] = []
+    for raw in stripped.split("|"):
+        cell = raw.strip()
+        # Strip inline markdown inside monospace table cells so raw syntax isn't shown.
+        cell = re.sub(r"`([^`]*)`", r"\1", cell)
+        cell = re.sub(r"\*\*(.+?)\*\*", r"\1", cell)
+        cell = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"\1", cell)
+        cells.append(cell)
+    return cells
+
+
+def _format_ascii_table(header: list[str], sep_line: str, rows: list[list[str]]) -> str:
+    ncols = max([len(header)] + [len(r) for r in rows])
+    header = header + [""] * (ncols - len(header))
+    norm_rows = [r + [""] * (ncols - len(r)) for r in rows]
+
+    sep_cells = _split_table_row(sep_line)
+    aligns: list[str] = []
+    for i in range(ncols):
+        sc = sep_cells[i] if i < len(sep_cells) else "---"
+        if sc.endswith(":") and not sc.startswith(":"):
+            aligns.append("r")
+        elif sc.startswith(":") and sc.endswith(":"):
+            aligns.append("c")
+        else:
+            aligns.append("l")
+
+    widths = [
+        max(len(header[i]), *(len(r[i]) for r in norm_rows)) if norm_rows else len(header[i])
+        for i in range(ncols)
+    ]
+
+    def fmt_row(cells: list[str]) -> str:
+        parts: list[str] = []
+        for i, val in enumerate(cells):
+            w = widths[i]
+            if aligns[i] == "r":
+                parts.append(val.rjust(w))
+            elif aligns[i] == "c":
+                parts.append(val.center(w))
+            else:
+                parts.append(val.ljust(w))
+        return "  ".join(parts).rstrip()
+
+    out = [fmt_row(header), "  ".join("-" * w for w in widths)]
+    out.extend(fmt_row(r) for r in norm_rows)
+    return "```\n" + "\n".join(out) + "\n```"
+
+
+def convert_markdown_tables(text: str) -> str:
+    """Convert Markdown pipe tables into aligned monospace code-block tables."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        if (
+            i + 1 < n
+            and "|" in lines[i]
+            and _TABLE_SEP_RE.match(lines[i + 1])
+        ):
+            header = _split_table_row(lines[i])
+            sep_line = lines[i + 1]
+            rows: list[list[str]] = []
+            j = i + 2
+            while j < n and "|" in lines[j] and lines[j].strip():
+                rows.append(_split_table_row(lines[j]))
+                j += 1
+            out.append(_format_ascii_table(header, sep_line, rows))
+            i = j
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out)
+
+
 def markdown_to_slack_mrkdwn(text: str) -> str:
     """Convert common GitHub Markdown constructs to Slack mrkdwn outside code fences."""
     segments = re.split(r"(```[\s\S]*?```)", text)
@@ -269,13 +364,23 @@ def markdown_to_slack_mrkdwn(text: str) -> str:
             seg = re.sub(r"^```[a-zA-Z0-9_+-]*\n", "```\n", seg)
             converted.append(seg)
             continue
-        # [label](url) -> <url|label>
-        seg = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"<\2|\1>", seg)
-        # Markdown headings -> *Heading*
-        seg = re.sub(r"(?m)^#{1,6}\s+(.+?)\s*$", r"*\1*", seg)
-        # **bold** -> *bold*
-        seg = re.sub(r"\*\*(.+?)\*\*", r"*\1*", seg)
-        converted.append(seg)
+        # Convert Markdown pipe tables into aligned monospace code blocks first.
+        seg = convert_markdown_tables(seg)
+        # Re-split so newly created table code blocks aren't touched by mrkdwn regexes.
+        sub_segments = re.split(r"(```[\s\S]*?```)", seg)
+        for s_idx, sub in enumerate(sub_segments):
+            if s_idx % 2 == 1:
+                converted.append(sub)
+                continue
+            # [label](url) -> <url|label>
+            sub = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"<\2|\1>", sub)
+            # Markdown headings -> *Heading*
+            sub = re.sub(r"(?m)^#{1,6}[ \t]+(.+?)[ \t]*$", r"*\1*", sub)
+            # **bold** -> *bold*
+            sub = re.sub(r"\*\*(.+?)\*\*", r"*\1*", sub)
+            # Stray '* item' markdown bullets -> '• item' (single '*' is bold in Slack)
+            sub = re.sub(r"(?m)^(\s*)\*\s+", r"\1• ", sub)
+            converted.append(sub)
     return "".join(converted).strip()
 
 

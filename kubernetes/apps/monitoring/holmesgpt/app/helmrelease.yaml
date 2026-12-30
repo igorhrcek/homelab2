@@ -64,7 +64,7 @@ spec:
 
     additionalEnvVars:
       - name: MODEL
-        value: "gpt-4.1"
+        value: "gpt-5.4"
       # Holmes wraps tool subprocesses with `ulimit -v` (default 800 MB on x86_64).
       # On 16-core nodes, Go 1.26's kubectl reserves >800 MB of virtual address
       # space (despite ~28 MB RSS) and crashes with "fatal error: out of memory".
@@ -75,15 +75,21 @@ spec:
         value: "2"
 
     modelList:
-      gpt-4.1:
+      gpt-5.4:
         api_key: envRef:OPENAI_API_KEY
-        model: openai/gpt-4.1
-        temperature: 0
-      gpt-5-medium:
-        api_key: envRef:OPENAI_API_KEY
-        model: openai/gpt-5
+        model: openai/gpt-5.4
         temperature: 1
         reasoning_effort: medium
+      gpt-5.5:
+        api_key: envRef:OPENAI_API_KEY
+        model: openai/gpt-5.5
+        temperature: 1
+        reasoning_effort: high
+      gpt-5.4-mini:
+        api_key: envRef:OPENAI_API_KEY
+        model: openai/gpt-5.4-mini
+        temperature: 1
+        reasoning_effort: low
 
     # Only grant read-only CRD permissions for operators actually installed here.
     crdPermissions:
@@ -119,6 +125,80 @@ spec:
         verbs: ["get", "list", "watch"]
 
     customSkills:
+      homelab-cluster-map:
+        content: |
+          ---
+          description: Use as background context for this Talos Kubernetes homelab cluster — namespaces, ingress/gateway, storage, databases, and where to look for app logs and traffic.
+          ---
+          ## Cluster Architecture
+          - **OS / Platform:** Talos Linux Kubernetes cluster, GitOps managed by Flux (`flux-system`), secrets via ExternalSecrets + 1Password Connect (`onepassword-connect`).
+          - **Networking:** Cilium CNI (native routing, kube-proxy replacement, L2 announcements, LB-IPAM; Hubble disabled), Envoy Gateway (`envoy-internal` and `envoy-external` in `network` namespace), Multus IoT VLAN (`network/multus-iot`), UniFi gateway/switches/APs (`unifi_network` MCP).
+          - **Observability:** VictoriaMetrics `vmcluster` (`monitoring`), VictoriaLogs fed by Vector (`vector-agent` → `vector-aggregator` in `monitoring`), Grafana with Image Renderer (`monitoring`).
+          - **Storage & DB:** Rook-Ceph (`ceph-block` in `storage`), VolSync backups, MariaDB (`mariadb-galera` in `database`), Redis (`database`).
+
+          ## Key Namespaces
+          - `home`: `homeassistant` (Multus IP `10.20.0.4`, exposed via `envoy-external`), `mosquitto`, `zigbee2mqtt`, `govee2mqtt`, `piper`, `whisper`.
+          - `monitoring`: `victoriametrics`, `victorialogs`, `vector-agent`, `vector-aggregator`, `grafana`, `holmesgpt`, `nut-exporter`, `smartctl-exporter`, `unpoller`.
+          - `network`: Envoy Gateway (`envoy-external`, `envoy-internal`), `external-dns`, `unifi-dns`, Multus.
+          - `database`: `mariadb-galera`, `mariadb-operator`, `redis-operator`.
+          - `ai`: `unifi-mcp`, `ha-mcp`, `llmkube`, `keystone`.
+          - `storage`, `media`, `services`, `security`, `cert-manager`, `flux-system`, `kube-system`.
+
+          ## Checking Traffic / Access / Login Activity
+          - For HTTP traffic, failed logins, or abuse targeting exposed apps (like Home Assistant):
+            1. Check the app pod's own logs via `victorialogs` AND `kubernetes/logs` (live fallback).
+            2. Check Envoy Gateway proxy logs in namespace `network` (`envoy-external` / `envoy-internal` pods) for client IPs, HTTP status codes (401/403/429), and request rates.
+            3. Check VictoriaMetrics for Envoy/pod network metrics and `unifi_network` MCP for suspicious LAN/WAN clients if relevant.
+
+          ## Grafana Dashboards (Base URL: https://grafana.${SECRET_DOMAIN})
+          Include links to the 1-3 most relevant dashboards below (format: `https://grafana.${SECRET_DOMAIN}/d/<uid>`), or search Grafana for others:
+          - Cluster / Global: `k8s-views-global`, `k8s-compute-resources-clusters`, `k8s-views-nodes`, `monitoring-node-exporter-summary`, `k8s-kubelet`
+          - Namespaces / Pods / Workloads: `k8s-views-namespaces`, `kubernetes001` (Namespace Pods), `k8s-compute-resources-pod`, `k8s-views-pods`, `k8s-compute-resources-workload`
+          - Networking: `k8s-networking-cluster`, `k8s-networking-namespace-pods`, `k8s-networking-pod`, `k8s-networking-ingress`
+          - Storage / Ceph / Backups: `tbO9LAiZK` (Ceph Cluster), `ceph-osd`, `ceph-pools`, `k8s-persistent-volumes`, `k8s-volumes-performance`, `cdp5agkgn4yrkc` (VolSync), `smartctl-summary`
+          - Databases: `mysql-overview` (MariaDB/MySQL)
+          - Monitoring / Alerting: `monitoring-alertmanager-summary`, `monitoring-vmagent-summary`, `victoriametrics-single-node-summary`, `j4a-DMWRk` (UPS)
+          - UniFi: `unifi-network-sites`, `unifi-client-insights`, `unifi-uap-insights`, `unifi-usw-insights`, `unifi-usg-insights`, `unifi-client-dpi`
+          - VictoriaLogs UI: `https://vlogs.${SECRET_DOMAIN}`
+
+      victorialogs-homelab:
+        content: |
+          ---
+          description: Use whenever querying VictoriaLogs in this cluster so you use the exact Vector field and stream names instead of guessing generic labels.
+          ---
+          ## Exact VictoriaLogs Schema (ingested by Vector)
+          - **Stream fields (`_stream`):**
+            - `kubernetes.pod_namespace` (NOT `namespace`)
+            - `kubernetes.pod_name` (NOT `pod`)
+            - `kubernetes.container_name` (NOT `container`)
+            - `stream` (`stdout` or `stderr`)
+          - **Other common fields:** `kubernetes.pod_node_name`, `kubernetes.container_image`, `file`, `_msg`, `_time`.
+          - Vector parses JSON messages into `.log.*` fields and maps `message,msg,_msg,log.msg,log.message,log` to `_msg`.
+
+          ## Example LogsQL Queries
+          - By namespace and pod:
+            `kubernetes.pod_namespace:="home" AND kubernetes.pod_name:~"homeassistant.*"`
+          - Errors in a namespace over last hour:
+            `_time:1h kubernetes.pod_namespace:="monitoring" (error OR warn OR failed OR panic)`
+          - Top noisy pods in last hour:
+            `_time:1h | stats by (kubernetes.pod_namespace, kubernetes.pod_name) count() as hits | sort by (hits desc) | limit 10`
+          - Envoy external gateway traffic/auth failures:
+            `_time:1h kubernetes.pod_namespace:="network" kubernetes.pod_name:~"envoy-external.*" (401 OR 403 OR 429 OR "hass")`
+
+          ## Fallback Rule
+          - If VictoriaLogs returns 0 results for recent logs (`_time:1h`), ALWAYS check live pod logs via `kubernetes/logs` as a fallback AND mention if Vector (`vector-agent` / `vector-aggregator` in `monitoring`) is failing to ship logs.
+
+      flux-gitops:
+        content: |
+          ---
+          description: Use when investigating failed deployments, stuck HelmReleases, Kustomizations, ExternalSecrets, or recent configuration drift in Flux GitOps.
+          ---
+          ## Investigation Steps
+          1. Check Flux `Kustomization` and `HelmRelease` conditions/events (`kubectl get kustomizations,helmreleases -A` via `kubernetes_tabular_query`).
+          2. Check `OCIRepository` / `HelmRepository` / `GitRepository` readiness in `flux-system` and target namespaces.
+          3. Check `ExternalSecret` status (`kubectl get externalsecrets -A`) if a pod fails to start due to missing secrets (`onepassword-connect`).
+          4. Inspect `source-controller`, `kustomize-controller`, and `helm-controller` logs in `flux-system`.
+
       cilium-networking:
         content: |
           ---

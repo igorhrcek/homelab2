@@ -9,5 +9,6 @@ sinks:
     type: vector
     compression: gzip
     version: "2"
-    address: vector-aggregator.monitoring.svc.cluster.local:6001
+    # Explicit http:// required since Vector 0.61+ defaults scheme-less vector sinks to https://
+    address: http://vector-aggregator.monitoring.svc.cluster.local:6001
     inputs: ["k8s_source"]
