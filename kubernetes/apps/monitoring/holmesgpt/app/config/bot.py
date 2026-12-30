@@ -8,6 +8,7 @@ root-cause analysis back into the Slack thread.
 
 from __future__ import annotations
 
+import base64
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -40,6 +41,7 @@ HOLMES_TIMEOUT = float(os.environ.get("HOLMES_TIMEOUT", "300"))
 HEALTH_PORT = int(os.environ.get("HEALTH_PORT", "8080"))
 MAX_HISTORY_THREADS = int(os.environ.get("MAX_HISTORY_THREADS", "200"))
 HISTORY_TTL_SECONDS = int(os.environ.get("HISTORY_TTL_SECONDS", "86400"))
+MAX_UPLOAD_IMAGES = int(os.environ.get("MAX_UPLOAD_IMAGES", "5"))
 SLACK_CHUNK_LIMIT = 3800
 
 DEFAULT_PROMPT = (
@@ -69,7 +71,11 @@ SLACK_SYSTEM_PROMPT = (
     "relevant Grafana dashboards as Markdown links `[Dashboard Title](url)` "
     "(use the exact URLs from `grafana_search_dashboards` or your cluster "
     "dashboard map; never invent URLs). Include a VictoriaLogs link when logs "
-    "were part of the investigation."
+    "were part of the investigation.\n"
+    "- When the user asks for a chart/graph/screenshot or a visual clearly "
+    "explains a trend/spike, call `grafana_render_panel` (or "
+    "`grafana_render_dashboard`) — the Slack bridge automatically attaches "
+    "rendered PNGs directly to the thread."
 )
 
 
@@ -555,6 +561,71 @@ def safe_react(client: Any, channel: str, ts: str, name: str, add: bool = True) 
         pass
 
 
+_MIME_EXT = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+}
+
+
+def upload_tool_images(
+    client: Any,
+    channel: str,
+    thread_ts: str,
+    tool_calls: list[dict[str, Any]] | None,
+) -> int:
+    """Upload base64 PNGs returned by Holmes tools (e.g. Grafana Image Renderer) to Slack."""
+    uploaded = 0
+    for tc in tool_calls or []:
+        if uploaded >= MAX_UPLOAD_IMAGES:
+            break
+        res = tc.get("result") or {}
+        images = res.get("images") or []
+        if not images:
+            continue
+
+        params = res.get("params") or {}
+        base_title = (
+            tc.get("description")
+            or params.get("dashboard_uid")
+            or tc.get("tool_name")
+            or "Chart"
+        )
+        for img in images:
+            if uploaded >= MAX_UPLOAD_IMAGES:
+                break
+            b64 = img.get("data")
+            if not b64:
+                continue
+            mime = (img.get("mimeType") or "image/png").lower()
+            ext = _MIME_EXT.get(mime, "png")
+            try:
+                raw_bytes = base64.b64decode(b64)
+            except Exception as exc:
+                log.warning("Failed to decode tool image: %s", exc)
+                continue
+
+            uploaded += 1
+            safe_slug = re.sub(r"[^a-z0-9]+", "-", str(tc.get("tool_name") or "chart").lower()).strip("-")
+            filename = f"{safe_slug}-{uploaded}.{ext}"
+            try:
+                client.files_upload_v2(
+                    channel=channel,
+                    thread_ts=thread_ts,
+                    file=raw_bytes,
+                    filename=filename,
+                    title=str(base_title)[:120],
+                    request_file_info=False,
+                )
+            except Exception as exc:
+                log.warning(
+                    "Failed to upload chart image to Slack (ensure bot has files:write scope): %s",
+                    exc,
+                )
+                return uploaded - 1
+    return uploaded
+
+
 def handle_query(event: dict[str, Any], client: Any) -> None:
     channel = event["channel"]
     message_ts = event["ts"]
@@ -645,6 +716,8 @@ def handle_query(event: dict[str, Any], client: Any) -> None:
                     unfurl_links=False,
                     unfurl_media=False,
                 )
+
+            upload_tool_images(client, channel, thread_ts, result.get("tool_calls"))
 
             safe_react(client, channel, message_ts, "eyes", add=False)
             safe_react(client, channel, message_ts, "white_check_mark", add=True)
