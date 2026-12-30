@@ -49,7 +49,7 @@ spec:
           UNIFI_MCP_HTTP_TRANSPORT: streamable-http
           UNIFI_MCP_HOST: "0.0.0.0"
           # Host-header allow list; DNS-rebinding protection stays on.
-          UNIFI_MCP_ALLOWED_HOSTS: "localhost,127.0.0.1,unifi-mcp.${SECRET_DOMAIN},unifi-mcp.${SECRET_DOMAIN}:3000,unifi-mcp.${SECRET_DOMAIN}:3001,10.40.0.18,10.40.0.18:3000,10.40.0.18:3001"
+          UNIFI_MCP_ALLOWED_HOSTS: "localhost,127.0.0.1,unifi-mcp.${SECRET_DOMAIN},unifi-mcp.${SECRET_DOMAIN}:3000,unifi-mcp.${SECRET_DOMAIN}:3001,10.40.0.18,10.40.0.18:3000,10.40.0.18:3001,unifi-mcp.ai.svc.cluster.local,unifi-mcp.ai.svc.cluster.local:3000,unifi-mcp.ai.svc.cluster.local:3001"
           # Writes stay preview-then-confirm; secret redaction stays on.
           UNIFI_TOOL_PERMISSION_MODE: confirm
           UNIFI_MCP_LOG_LEVEL: INFO

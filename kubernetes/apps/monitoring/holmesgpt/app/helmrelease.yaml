@@ -89,6 +89,44 @@ spec:
       velero: false
       externalSecrets: true
 
+    # Built-in cilium/core and hubble/observability toolsets are CLI-only in
+    # HolmesGPT v0.50.0. Grant read-only Cilium CRD access so kubernetes/core
+    # can inspect endpoints, nodes, policies, L2 announcements, and LB IP pools.
+    customClusterRoleRules:
+      - apiGroups: ["cilium.io"]
+        resources:
+          - ciliumendpoints
+          - ciliumidentities
+          - ciliumnodes
+          - ciliumnetworkpolicies
+          - ciliumclusterwidenetworkpolicies
+          - ciliumloadbalancerippools
+          - ciliuml2announcementpolicies
+          - ciliumbgpadvertisements
+          - ciliumbgpclusterconfigs
+          - ciliumbgppeeringpolicies
+          - ciliumlocalredirectpolicies
+          - ciliumcidrgroups
+          - ciliumenvoyconfigs
+        verbs: ["get", "list", "watch"]
+
+    customSkills:
+      cilium-networking:
+        content: |
+          ---
+          description: Use when investigating Cilium CNI, pod networking, LoadBalancer IPs, L2 announcements, NetworkPolicies, or packet drops in this cluster.
+          ---
+          ## Cluster Notes
+          - Cilium runs in native routing mode with kube-proxy replacement, L2 announcements, and LB-IPAM.
+          - Hubble is currently disabled (`hubble.enabled: false`), and the `cilium`/`hubble` CLIs are not present in the Holmes server pod.
+          - Cilium agent and operator Prometheus metrics are scraped into VictoriaMetrics.
+
+          ## Investigation Steps
+          1. Use `kubernetes/core` to inspect `cilium` / `cilium-operator` pods in `kube-system` and `cilium.io` CRDs (`ciliumendpoints`, `ciliumnodes`, `ciliumloadbalancerippools`, `ciliuml2announcementpolicies`, `ciliumnetworkpolicies`).
+          2. Query VictoriaMetrics for `cilium_drop_count_total`, `cilium_forward_count_total`, `cilium_endpoint_state`, and `cilium_agent_bootstrap_seconds`.
+          3. Check `cilium` / `cilium-operator` logs in `kube-system` via `kubernetes/logs` or VictoriaLogs.
+          4. For physical LAN/switch/VLAN/DHCP/DNS issues upstream of the cluster, also query `unifi_network` MCP.
+
     toolsets:
       kubernetes/core:
         enabled: true
@@ -104,6 +142,26 @@ spec:
         config:
           api_url: http://victorialogs-victoria-logs-single-server.monitoring.svc.cluster.local:9428
           external_url: https://vlogs.${SECRET_DOMAIN}
+      grafana/dashboards:
+        enabled: true
+        config:
+          api_url: http://grafana.monitoring.svc.cluster.local
+          external_url: https://grafana.${SECRET_DOMAIN}
+          api_key: "{{ env.GRAFANA_API_KEY }}"
+          enable_rendering: true
+      mariadb:
+        type: database
+        enabled: true
+        config:
+          connection_url: "{{ env.MARIADB_URL }}"
+          read_only: true
+          verify_ssl: false
+          max_rows: 200
+        llm_instructions: >-
+          Cluster MariaDB instance (mariadb-galera in namespace database) hosting
+          application databases such as invoiceninja. Use for slow query analysis,
+          processlist/lock inspection, table sizes, InnoDB status, and read-only
+          diagnostics.
       # Not using Robusta SaaS / runner.
       robusta:
         enabled: false
@@ -117,6 +175,25 @@ spec:
         enabled: true
         config:
           builtin_allowlist: "extended"
+
+    mcp_servers:
+      unifi_network:
+        description: "UniFi Network controller — switches, APs, gateway, clients, VLANs, firewall, and DNS"
+        config:
+          url: http://unifi-mcp.ai.svc.cluster.local:3000/mcp
+          mode: streamable-http
+        llm_instructions: >-
+          Use UniFi Network MCP (read-only queries only; never modify controller
+          config) when investigating network connectivity, DHCP/DNS, switch port,
+          AP, client, or gateway issues.
+      unifi_protect:
+        description: "UniFi Protect NVR — cameras, sensors, recordings, and system health"
+        config:
+          url: http://unifi-mcp.ai.svc.cluster.local:3001/mcp
+          mode: streamable-http
+        llm_instructions: >-
+          Use UniFi Protect MCP (read-only queries only; never modify camera or
+          NVR settings) when investigating UniFi Protect, NVR, or camera alerts.
 
     resources:
       requests:

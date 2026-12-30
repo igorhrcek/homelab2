@@ -11,4 +11,7 @@ resources:
   - ./database-invoiceninja.yaml
   - ./user-invoiceninja.yaml
   - ./grant-invoiceninja.yaml
+  - ./secret-holmes.yaml
+  - ./user-holmes.yaml
+  - ./grant-holmes.yaml
   - ./restore.yaml

@@ -1,0 +1,15 @@
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: holmes-readonly
+  namespace: database
+spec:
+  name: holmes_readonly
+  mariaDbRef:
+    name: mariadb-galera
+  passwordSecretKeyRef:
+    name: mariadb-holmes-secret
+    key: MARIADB_HOLMES_PASSWORD
+  host: "%"
+  maxUserConnections: 5
