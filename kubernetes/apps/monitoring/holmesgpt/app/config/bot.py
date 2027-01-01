@@ -36,6 +36,8 @@ HOLMES_URL = os.environ.get(
     "HOLMES_URL", "http://holmesgpt-holmes.monitoring.svc.cluster.local"
 ).rstrip("/")
 VMUI_URL = os.environ.get("VMUI_URL", "").strip()
+GRAFANA_URL = os.environ.get("GRAFANA_URL", "").strip().rstrip("/")
+VLOGS_URL = os.environ.get("VLOGS_URL", "").strip().rstrip("/")
 HOLMES_API_KEY = os.environ.get("HOLMES_API_KEY", "").strip()
 HOLMES_TIMEOUT = float(os.environ.get("HOLMES_TIMEOUT", "300"))
 HEALTH_PORT = int(os.environ.get("HEALTH_PORT", "8080"))
@@ -50,14 +52,31 @@ DEFAULT_PROMPT = (
     "likely root cause, supporting evidence, and recommended next steps."
 )
 
+_DASHBOARD_MAP = (
+    f"\nGrafana dashboard UIDs (link as `{GRAFANA_URL}/d/<uid>`): "
+    "nodes=`k8s-views-nodes`, `monitoring-node-exporter-summary`; "
+    "cluster=`k8s-views-global`, `k8s-compute-resources-clusters`; "
+    "pods/ns=`k8s-views-pods`, `kubernetes001`, `k8s-compute-resources-pod`, `k8s-compute-resources-workload`; "
+    "networking=`k8s-networking-cluster`, `k8s-networking-namespace-pods`, `k8s-networking-ingress`; "
+    "ceph/storage=`tbO9LAiZK`, `ceph-osd`, `ceph-pools`, `k8s-persistent-volumes`, `cdp5agkgn4yrkc` (VolSync), `smartctl-summary`; "
+    "mariadb=`mysql-overview`; alertmanager=`monitoring-alertmanager-summary`; "
+    "vm=`victoriametrics-single-node-summary`, `monitoring-vmagent-summary`; "
+    "ups=`j4a-DMWRk`; "
+    "unifi=`unifi-network-sites`, `unifi-client-insights`, `unifi-uap-insights`, `unifi-usw-insights`, `unifi-usg-insights`."
+    + (f" VictoriaLogs UI: `{VLOGS_URL}`." if VLOGS_URL else "")
+    if GRAFANA_URL
+    else ""
+)
+
 SLACK_SYSTEM_PROMPT = (
     "You are an SRE assistant replying in Slack for a homelab Kubernetes cluster. "
     "Be concise, direct, and technical — no filler, no preamble, and no closing "
     "offers like 'let me know if you need more'.\n"
     "Investigation efficiency:\n"
-    "- Batch independent tool calls in parallel and stop as soon as you have "
-    "enough evidence to answer accurately (aim for 1-3 tool rounds; avoid "
-    "redundant follow-up queries).\n"
+    "- Batch independent tool calls in parallel and finish in 1-2 tool rounds "
+    "whenever possible. Stop as soon as you have enough evidence to answer.\n"
+    "- NEVER call `grafana_search_dashboards` just to pick links for the "
+    "*Dashboards* section — use the UID map below directly.\n"
     "Formatting rules:\n"
     "- Lead with a 1-sentence *Verdict* / status line.\n"
     "- Present multi-item data (nodes, pods, metrics, alerts, devices, DB tables, "
@@ -67,15 +86,15 @@ SLACK_SYSTEM_PROMPT = (
     "(keep to 2-4 high-signal bullets).\n"
     "- Use *bold* for section titles, `inline code` for resource/metric names, "
     "and fenced ```code blocks``` for queries/logs.\n"
-    "- Always end with a separate *Dashboards* section listing 1-3 directly "
-    "relevant Grafana dashboards as Markdown links `[Dashboard Title](url)` "
-    "(use the exact URLs from `grafana_search_dashboards` or your cluster "
-    "dashboard map; never invent URLs). Include a VictoriaLogs link when logs "
-    "were part of the investigation.\n"
-    "- When the user asks for a chart/graph/screenshot or a visual clearly "
-    "explains a trend/spike, call `grafana_render_panel` (or "
+    "- For cluster/infra/monitoring answers, end with a separate *Dashboards* "
+    "section listing 1-3 directly relevant Grafana dashboards as Markdown links "
+    "`[Dashboard Title](url)` from the UID map below (omit *Dashboards* for "
+    "non-infra chat). Include a VictoriaLogs link when logs were relevant.\n"
+    "- When the user explicitly asks for a chart/graph/screenshot (or a visual "
+    "clearly explains a trend/spike), call `grafana_render_panel` (or "
     "`grafana_render_dashboard`) — the Slack bridge automatically attaches "
     "rendered PNGs directly to the thread."
+    + _DASHBOARD_MAP
 )
 
 

@@ -272,21 +272,26 @@ spec:
     mcp_servers:
       unifi_network:
         description: "UniFi Network controller — switches, APs, gateway, clients, VLANs, firewall, and DNS"
+        allowed_tools:
+          - "unifi_get_*"
+          - "unifi_list_*"
         config:
           url: http://unifi-mcp.ai.svc.cluster.local:3000/mcp
           mode: streamable-http
         llm_instructions: >-
-          Use UniFi Network MCP (read-only queries only; never modify controller
-          config) when investigating network connectivity, DHCP/DNS, switch port,
-          AP, client, or gateway issues.
+          Use UniFi Network MCP (read-only queries only) when investigating
+          network connectivity, DHCP/DNS, switch port, AP, client, or gateway issues.
       unifi_protect:
         description: "UniFi Protect NVR — cameras, sensors, recordings, and system health"
+        allowed_tools:
+          - "protect_get_*"
+          - "protect_list_*"
         config:
           url: http://unifi-mcp.ai.svc.cluster.local:3001/mcp
           mode: streamable-http
         llm_instructions: >-
-          Use UniFi Protect MCP (read-only queries only; never modify camera or
-          NVR settings) when investigating UniFi Protect, NVR, or camera alerts.
+          Use UniFi Protect MCP (read-only queries only) when investigating
+          UniFi Protect, NVR, or camera alerts.
 
     resources:
       requests:

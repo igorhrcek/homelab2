@@ -80,6 +80,8 @@ spec:
               PYTHONUNBUFFERED: "1"
               HOLMES_URL: http://holmesgpt-holmes.monitoring.svc.cluster.local
               VMUI_URL: https://vmui.${SECRET_DOMAIN}/select/0/vmui/
+              GRAFANA_URL: https://grafana.${SECRET_DOMAIN}
+              VLOGS_URL: https://vlogs.${SECRET_DOMAIN}
               HOLMES_API_KEY:
                 valueFrom:
                   secretKeyRef:
